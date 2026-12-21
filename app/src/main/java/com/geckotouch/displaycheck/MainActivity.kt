@@ -236,7 +236,7 @@ private fun readDeviceInfo(context: Context): DeviceInfo {
         if (file.canRead()) String.format(Locale.US, "%.0f МГц", file.readText().trim().toLong() / 1000.0) else "частота недоступна"
     } catch (_: Exception) { "частота недоступна" }
     val metrics = context.resources.displayMetrics
-    val refresh = try { context.display?.refreshRate ?: @Suppress("DEPRECATION") context.display?.refreshRate ?: 0f } catch (_: Exception) { 0f }
+    val refresh = getRefreshRate(context)
     val displayInfo = "${metrics.widthPixels} × ${metrics.heightPixels} px · ${metrics.densityDpi} dpi · " + if (refresh > 0f) String.format(Locale.US, "%.1f Гц", refresh) else "частота недоступна"
     val systemInfo = "ABI: ${Build.SUPPORTED_ABIS.joinToString()} · Security patch: ${Build.VERSION.SECURITY_PATCH.ifBlank { "неизвестно" }} · fingerprint: ${Build.FINGERPRINT}"
     val platform = listOf(Build.MANUFACTURER, Build.MODEL, Build.HARDWARE, Build.BOARD)
@@ -251,6 +251,9 @@ private fun readDeviceInfo(context: Context): DeviceInfo {
         System.getProperty("os.version") ?: "Недоступно"
     )
 }
+
+@Suppress("DEPRECATION")
+private fun getRefreshRate(context: Context): Float = try { (context.getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager).defaultDisplay.refreshRate } catch (_: Exception) { 0f }
 
 @Composable
 private fun Heading(text: String) {
