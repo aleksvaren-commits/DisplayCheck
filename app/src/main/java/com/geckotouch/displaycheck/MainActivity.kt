@@ -11,6 +11,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -101,7 +102,10 @@ private fun DisplayCheckApp(context: Context) {
                     item { Heading("Производительность") }
                     item { InfoCard("Аппаратная платформа", info.platform, "Данные Android Build; точная модель SoC требует проверки") }
                     item { InfoCard("Оперативная память", info.ram, "Общий и доступный объём") }
-                    item { InfoCard("Накопитель", info.storage, "Данные файловой системы приложения") }
+                    item { InfoCard("Накопитель", info.storage, "Данные раздела приложения; не полный паспорт накопителя") }
+                    item { InfoCard("Процессор", info.cpu, "Количество доступных ядер и текущая частота первого ядра, если доступна") }
+                    item { InfoCard("Экран", info.display, "Разрешение, плотность и частота обновления Android Display") }
+                    item { InfoCard("Системная информация", info.system, "ABI, fingerprint и патч безопасности") }
                     item { Heading("Android и прошивка") }
                     item { InfoCard("Версия Android", info.android, "API Level: " + Build.VERSION.SDK_INT) }
                     item { InfoCard("Сборка", info.build, "Ядро Linux: " + info.kernel) }
@@ -125,7 +129,16 @@ private fun DisplayCheckApp(context: Context) {
 @Composable
 private fun MatrixTest(index: Int, onPattern: (Int) -> Unit, onClose: () -> Unit) {
     val pattern = Pattern.entries[index.coerceIn(Pattern.entries.indices)]
-    Box(Modifier.fillMaxSize().background(pattern.color)) {
+    Box(
+        Modifier.fillMaxSize()
+            .background(pattern.color)
+            .pointerInput(index) {
+                detectTapGestures { point ->
+                    if (point.x >= size.width / 2f) onPattern((index + 1) % Pattern.entries.size)
+                    else onPattern((index - 1 + Pattern.entries.size) % Pattern.entries.size)
+                }
+            }
+    ) {
         when (pattern) {
             Pattern.GRID -> Canvas(Modifier.fillMaxSize()) {
                 val step = 48.dp.toPx()
@@ -136,17 +149,21 @@ private fun MatrixTest(index: Int, onPattern: (Int) -> Unit, onClose: () -> Unit
             Pattern.GRADIENT -> Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color.Black, Color.Red, Color.Yellow, Color.Green, Color.Cyan, Color.Blue, Color.Magenta, Color.White))))
             else -> Unit
         }
-        val foreground = if (pattern == Pattern.WHITE || pattern == Pattern.LIGHT_GRAY) Color.Black else Color.White
-        Surface(Modifier.align(Alignment.TopCenter).padding(12.dp), color = Color.Black.copy(alpha = 0.62f), shape = RoundedCornerShape(12.dp)) {
-            Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("${index + 1}/${Pattern.entries.size} · ${pattern.title}", color = Color.White, fontWeight = FontWeight.Bold)
-                TextButton(onClick = onClose) { Text("Выход", color = Color.White) }
+        Surface(
+            Modifier.align(Alignment.TopEnd).padding(10.dp),
+            color = Color.Black.copy(alpha = 0.22f),
+            shape = RoundedCornerShape(20.dp)
+        ) {
+            TextButton(onClick = onClose, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)) {
+                Text("Выход", color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp)
             }
         }
-        Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            Button(onClick = { onPattern((index - 1 + Pattern.entries.size) % Pattern.entries.size) }) { Text("Назад") }
-            Button(onClick = { onPattern((index + 1) % Pattern.entries.size) }) { Text("Далее") }
-        }
+        Text(
+            "${index + 1}/${Pattern.entries.size} · ${pattern.title}   |   левая половина: назад · правая: далее",
+            Modifier.align(Alignment.BottomCenter).padding(8.dp),
+            color = Color.White.copy(alpha = 0.28f),
+            fontSize = 10.sp
+        )
     }
 }
 
@@ -154,6 +171,8 @@ private fun MatrixTest(index: Int, onPattern: (Int) -> Unit, onClose: () -> Unit
 private fun TouchTest(onClose: () -> Unit) {
     val active = remember { mutableStateMapOf<Long, androidx.compose.ui.geometry.Offset>() }
     val trails = remember { mutableStateListOf<androidx.compose.ui.geometry.Offset>() }
+    var maxConcurrent by remember { mutableIntStateOf(0) }
+    var totalTouches by remember { mutableIntStateOf(0) }
     Box(Modifier.fillMaxSize().background(Color(0xFF101820))) {
         Canvas(
             Modifier.fillMaxSize().pointerInput(Unit) {
@@ -163,37 +182,44 @@ private fun TouchTest(onClose: () -> Unit) {
                         event.changes.forEach { change ->
                             val id = change.id.value
                             if (change.pressed) {
+                                if (!active.containsKey(id)) totalTouches++
                                 active[id] = change.position
                                 trails.add(change.position)
                                 if (trails.size > 1600) trails.removeRange(0, 200)
                             } else active.remove(id)
                         }
+                        if (active.size > maxConcurrent) maxConcurrent = active.size
                     } while (event.changes.any { it.pressed })
                     active.clear()
                 }
             }
         ) {
-            trails.forEach { point -> drawCircle(BrandGreen.copy(alpha = 0.45f), 5.dp.toPx(), point) }
-            active.values.forEachIndexed { i, point ->
+            trails.forEach { point -> drawCircle(BrandGreen.copy(alpha = 0.38f), 5.dp.toPx(), point) }
+            active.values.forEach { point ->
                 drawCircle(Color.Cyan, 34.dp.toPx(), point, style = Stroke(3.dp.toPx()))
                 drawCircle(Color.Cyan, 5.dp.toPx(), point)
             }
         }
-        Column(Modifier.align(Alignment.TopStart).padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("ТЕСТ СЕНСОРА", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
-            Text("Касайтесь экрана несколькими пальцами одновременно. Проверьте углы и края.", color = Color.White)
-            Text("Одновременных касаний: ${active.size}", color = BrandGreen, fontWeight = FontWeight.Bold)
-            Text("Касаний за тест: ${trails.size}", color = Color.LightGray)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { trails.clear(); active.clear() }) { Text("Очистить") }
-                Button(onClick = onClose) { Text("Завершить") }
+        Surface(
+            Modifier.align(Alignment.TopStart).padding(10.dp),
+            color = Color.Black.copy(alpha = 0.38f),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("ТЕСТ СЕНСОРА", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text("Сейчас одновременно: ${active.size}", color = BrandGreen, fontWeight = FontWeight.Bold)
+                Text("Максимум за тест: $maxConcurrent", color = Color.White)
+                Text("Всего касаний: $totalTouches", color = Color.LightGray)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(onClick = { trails.clear(); active.clear(); maxConcurrent = 0; totalTouches = 0 }) { Text("Сброс", color = Color.White.copy(alpha = 0.75f)) }
+                    TextButton(onClick = onClose) { Text("Выход", color = Color.White.copy(alpha = 0.75f)) }
+                }
             }
         }
-        Text("Проведите пальцем по всей поверхности", Modifier.align(Alignment.BottomCenter).padding(18.dp), color = Color.White.copy(alpha = 0.75f))
     }
 }
 
-private data class DeviceInfo(val platform: String, val ram: String, val storage: String, val android: String, val build: String, val kernel: String)
+private data class DeviceInfo(val platform: String, val ram: String, val storage: String, val android: String, val build: String, val kernel: String, val cpu: String, val display: String, val system: String)
 
 private fun readDeviceInfo(context: Context): DeviceInfo {
     val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
@@ -204,6 +230,15 @@ private fun readDeviceInfo(context: Context): DeviceInfo {
     val stat = StatFs(context.filesDir.absolutePath)
     val freeStorage = stat.availableBytes / (1024.0 * 1024 * 1024)
     val totalStorage = stat.totalBytes / (1024.0 * 1024 * 1024)
+    val cpuCount = Runtime.getRuntime().availableProcessors()
+    val cpuFreq = try {
+        val file = java.io.File("/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq")
+        if (file.canRead()) String.format(Locale.US, "%.0f МГц", file.readText().trim().toLong() / 1000.0) else "частота недоступна"
+    } catch (_: Exception) { "частота недоступна" }
+    val metrics = context.resources.displayMetrics
+    val refresh = try { context.display?.refreshRate ?: @Suppress("DEPRECATION") context.display?.refreshRate ?: 0f } catch (_: Exception) { 0f }
+    val displayInfo = "${metrics.widthPixels} × ${metrics.heightPixels} px · ${metrics.densityDpi} dpi · " + if (refresh > 0f) String.format(Locale.US, "%.1f Гц", refresh) else "частота недоступна"
+    val systemInfo = "ABI: ${Build.SUPPORTED_ABIS.joinToString()} · Security patch: ${Build.VERSION.SECURITY_PATCH.ifBlank { "неизвестно" }} · fingerprint: ${Build.FINGERPRINT}"
     val platform = listOf(Build.MANUFACTURER, Build.MODEL, Build.HARDWARE, Build.BOARD)
         .filter { it.isNotBlank() && it.lowercase(Locale.ROOT) != "unknown" }
         .distinct().joinToString(" / ").ifBlank { "Не определена" }
