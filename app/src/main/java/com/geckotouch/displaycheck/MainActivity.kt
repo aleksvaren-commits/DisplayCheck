@@ -248,7 +248,10 @@ private fun readDeviceInfo(context: Context): DeviceInfo {
         String.format(Locale.US, "%.1f ГБ свободно / %.1f ГБ", freeStorage, totalStorage),
         "Android " + Build.VERSION.RELEASE,
         Build.DISPLAY.ifBlank { Build.FINGERPRINT },
-        System.getProperty("os.version") ?: "Недоступно"
+        System.getProperty("os.version") ?: "Недоступно",
+        "$cpuCount ядер · CPU0: $cpuFreq",
+        displayInfo,
+        systemInfo
     )
 }
 
