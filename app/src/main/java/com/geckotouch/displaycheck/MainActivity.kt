@@ -188,9 +188,7 @@ private fun TouchTest(onClose: () -> Unit) {
         if (active.size > maxConcurrent) maxConcurrent = active.size
     }
 
-    Box(Modifier.fillMaxSize().background(Color(0xFF101820))) {
-        Canvas(
-            Modifier.fillMaxSize().pointerInteropFilter { event ->
+    Box(Modifier.fillMaxSize().background(Color(0xFF101820)).pointerInteropFilter { event ->
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         active.clear()
@@ -210,8 +208,8 @@ private fun TouchTest(onClose: () -> Unit) {
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> active.clear()
                 }
                 true
-            }
-        ) {
+            }) {
+        Canvas(Modifier.fillMaxSize()) {
             trails.forEach { point -> drawCircle(BrandGreen.copy(alpha = 0.38f), 5.dp.toPx(), point) }
             active.values.forEach { point ->
                 drawCircle(Color.Cyan, 34.dp.toPx(), point, style = Stroke(3.dp.toPx()))
