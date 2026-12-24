@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Build
 import android.os.Bundle
 import android.os.StatFs
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Canvas
@@ -26,6 +27,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -169,34 +171,45 @@ private fun MatrixTest(index: Int, onPattern: (Int) -> Unit, onClose: () -> Unit
 
 @Composable
 private fun TouchTest(onClose: () -> Unit) {
-    val active = remember { mutableStateMapOf<Long, androidx.compose.ui.geometry.Offset>() }
+    val active = remember { mutableStateMapOf<Int, androidx.compose.ui.geometry.Offset>() }
     val trails = remember { mutableStateListOf<androidx.compose.ui.geometry.Offset>() }
     var maxConcurrent by remember { mutableIntStateOf(0) }
     var totalTouches by remember { mutableIntStateOf(0) }
+
+    fun updateActivePointers(event: MotionEvent, liftedPointerId: Int? = null) {
+        for (index in 0 until event.pointerCount) {
+            val pointerId = event.getPointerId(index)
+            if (pointerId == liftedPointerId) continue
+            val point = androidx.compose.ui.geometry.Offset(event.getX(index), event.getY(index))
+            active[pointerId] = point
+            trails.add(point)
+        }
+        if (trails.size > 1600) trails.removeRange(0, 200)
+        if (active.size > maxConcurrent) maxConcurrent = active.size
+    }
+
     Box(Modifier.fillMaxSize().background(Color(0xFF101820))) {
         Canvas(
-            Modifier.fillMaxSize().pointerInput(Unit) {
-                awaitEachGesture {
-                    do {
-                        val event = awaitPointerEvent()
-                        event.changes.forEach { change ->
-                            val id = change.id.value
-                            // Count only the down transition, never pointer-move updates.
-                            if (!change.previousPressed && change.pressed) {
-                                totalTouches++
-                            }
-                            if (change.pressed) {
-                                active[id] = change.position
-                                trails.add(change.position)
-                                if (trails.size > 1600) trails.removeRange(0, 200)
-                            } else {
-                                active.remove(id)
-                            }
-                        }
-                        if (active.size > maxConcurrent) maxConcurrent = active.size
-                    } while (event.changes.any { it.pressed })
-                    active.clear()
+            Modifier.fillMaxSize().pointerInteropFilter { event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        active.clear()
+                        totalTouches++
+                        updateActivePointers(event)
+                    }
+                    MotionEvent.ACTION_POINTER_DOWN -> {
+                        totalTouches++
+                        updateActivePointers(event)
+                    }
+                    MotionEvent.ACTION_MOVE -> updateActivePointers(event)
+                    MotionEvent.ACTION_POINTER_UP -> {
+                        val liftedId = event.getPointerId(event.actionIndex)
+                        updateActivePointers(event, liftedId)
+                        active.remove(liftedId)
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> active.clear()
                 }
+                true
             }
         ) {
             trails.forEach { point -> drawCircle(BrandGreen.copy(alpha = 0.38f), 5.dp.toPx(), point) }
@@ -215,6 +228,10 @@ private fun TouchTest(onClose: () -> Unit) {
                 Text("Сейчас одновременно: ${active.size}", color = BrandGreen, fontWeight = FontWeight.Bold)
                 Text("Максимум за тест: $maxConcurrent", color = Color.White)
                 Text("Всего касаний: $totalTouches", color = Color.LightGray)
+                Text("Источник: Android MotionEvent", color = Color.LightGray, fontSize = 10.sp)
+                if (active.size > 36 || maxConcurrent > 36) {
+                    Text("ВНИМАНИЕ: обнаружено более 36 указателей", color = Color(0xFFFFB74D), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     TextButton(onClick = { trails.clear(); active.clear(); maxConcurrent = 0; totalTouches = 0 }) { Text("Сброс", color = Color.White.copy(alpha = 0.75f)) }
                     TextButton(onClick = onClose) { Text("Выход", color = Color.White.copy(alpha = 0.75f)) }
