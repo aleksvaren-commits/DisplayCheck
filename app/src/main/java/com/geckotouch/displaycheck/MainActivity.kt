@@ -181,12 +181,17 @@ private fun TouchTest(onClose: () -> Unit) {
                         val event = awaitPointerEvent()
                         event.changes.forEach { change ->
                             val id = change.id.value
+                            // Count only the down transition, never pointer-move updates.
+                            if (!change.previousPressed && change.pressed) {
+                                totalTouches++
+                            }
                             if (change.pressed) {
-                                if (!active.containsKey(id)) totalTouches++
                                 active[id] = change.position
                                 trails.add(change.position)
                                 if (trails.size > 1600) trails.removeRange(0, 200)
-                            } else active.remove(id)
+                            } else {
+                                active.remove(id)
+                            }
                         }
                         if (active.size > maxConcurrent) maxConcurrent = active.size
                     } while (event.changes.any { it.pressed })
