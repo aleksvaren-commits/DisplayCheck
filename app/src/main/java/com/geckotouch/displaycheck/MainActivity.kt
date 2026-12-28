@@ -170,7 +170,6 @@ private fun MatrixTest(index: Int, onPattern: (Int) -> Unit, onClose: () -> Unit
     }
 }
 
-@Composable
 private enum class TouchSubtest { MULTITOUCH, EDGES }
 
 private data class TouchLine(
