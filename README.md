@@ -18,3 +18,21 @@ A port being present does not prove its protocol version or maximum capability. 
 
 ## Build
 Pushes to main and pull requests trigger the Android CI workflow. Debug APKs are uploaded as workflow artifacts.
+
+
+## Versioning
+
+DisplayCheck uses semantic versioning (`MAJOR.MINOR.PATCH`). The Android `versionCode` is incremented by one for every APK build; `versionName` contains the semantic version. APK artifacts should be identified by both values, for example `DisplayCheck-0.2.3-build6.apk`.
+
+### Version history
+
+| Version | Android versionCode (build) | Changes |
+|---|---:|---|
+| 0.1.0 | 1 | Initial application version. |
+| 0.1.1 | 2 | Touch-counting correction. |
+| 0.2.0 | 3 | Touch input processing migrated to Android `MotionEvent`. |
+| 0.2.1 | 4 | Touch input capture expanded to the full test surface. |
+| 0.2.2 | 5 | Multitouch test and edge/corner trace test added. |
+| 0.2.3 | 6 | Edge-test completion logic corrected: a side is marked tested only after a continuous pointer path covers at least 45% of that edge. A brief touch in an edge or corner zone is not sufficient. |
+
+**Current development target:** 0.2.3 (versionCode 6 / build 6). GitHub Actions verifies compilation; touch behavior and edge coverage still require validation on the target panel.
