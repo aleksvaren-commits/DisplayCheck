@@ -194,11 +194,37 @@ private fun TouchTest(onClose: () -> Unit) {
     var surfaceHeight by remember { mutableIntStateOf(0) }
     val edgeBand = with(androidx.compose.ui.platform.LocalDensity.current) { 32.dp.toPx() }
 
-    fun markEdge(point: androidx.compose.ui.geometry.Offset) {
-        if (point.x <= edgeBand) leftSeen = true
-        if (surfaceWidth > 0 && point.x >= surfaceWidth - edgeBand) rightSeen = true
-        if (point.y <= edgeBand) topSeen = true
-        if (surfaceHeight > 0 && point.y >= surfaceHeight - edgeBand) bottomSeen = true
+    data class EdgeSpan(
+        var leftMin: Float = Float.POSITIVE_INFINITY,
+        var leftMax: Float = Float.NEGATIVE_INFINITY,
+        var rightMin: Float = Float.POSITIVE_INFINITY,
+        var rightMax: Float = Float.NEGATIVE_INFINITY,
+        var topMin: Float = Float.POSITIVE_INFINITY,
+        var topMax: Float = Float.NEGATIVE_INFINITY,
+        var bottomMin: Float = Float.POSITIVE_INFINITY,
+        var bottomMax: Float = Float.NEGATIVE_INFINITY
+    )
+    val edgeSpans = remember { mutableMapOf<Int, EdgeSpan>() }
+
+    fun updateEdgeProgress(id: Int, point: androidx.compose.ui.geometry.Offset) {
+        if (surfaceWidth <= 0 || surfaceHeight <= 0) return
+        val span = edgeSpans.getOrPut(id) { EdgeSpan() }
+        if (point.x <= edgeBand) {
+            span.leftMin = minOf(span.leftMin, point.y); span.leftMax = maxOf(span.leftMax, point.y)
+            if (span.leftMax - span.leftMin >= surfaceHeight * 0.45f) leftSeen = true
+        }
+        if (point.x >= surfaceWidth - edgeBand) {
+            span.rightMin = minOf(span.rightMin, point.y); span.rightMax = maxOf(span.rightMax, point.y)
+            if (span.rightMax - span.rightMin >= surfaceHeight * 0.45f) rightSeen = true
+        }
+        if (point.y <= edgeBand) {
+            span.topMin = minOf(span.topMin, point.x); span.topMax = maxOf(span.topMax, point.x)
+            if (span.topMax - span.topMin >= surfaceWidth * 0.45f) topSeen = true
+        }
+        if (point.y >= surfaceHeight - edgeBand) {
+            span.bottomMin = minOf(span.bottomMin, point.x); span.bottomMax = maxOf(span.bottomMax, point.x)
+            if (span.bottomMax - span.bottomMin >= surfaceWidth * 0.45f) bottomSeen = true
+        }
     }
 
     fun updatePointers(event: MotionEvent, liftedPointerId: Int? = null) {
@@ -210,7 +236,7 @@ private fun TouchTest(onClose: () -> Unit) {
                 if (subtest == TouchSubtest.MULTITOUCH) {
                     trails.add(point)
                 } else {
-                    markEdge(point)
+                    updateEdgeProgress(id, point)
                     previous[id]?.let { edgeLines.add(TouchLine(it, point)) }
                     previous[id] = point
                 }
@@ -224,6 +250,7 @@ private fun TouchTest(onClose: () -> Unit) {
     fun resetTest() {
         active.clear()
         previous.clear()
+        edgeSpans.clear()
         trails.clear()
         edgeLines.clear()
         maxConcurrent = 0
@@ -256,10 +283,12 @@ private fun TouchTest(onClose: () -> Unit) {
                             updatePointers(event, liftedId)
                             active.remove(liftedId)
                             previous.remove(liftedId)
+                            edgeSpans.remove(liftedId)
                         }
                         MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                             active.clear()
                             previous.clear()
+                            edgeSpans.clear()
                         }
                     }
                     true
@@ -322,7 +351,7 @@ private fun TouchTest(onClose: () -> Unit) {
                         "Верх ${if (topSeen) "✓" else "○"}   Низ ${if (bottomSeen) "✓" else "○"}",
                         color = Color.White
                     )
-                    Text("Веди палец вдоль рамки, через углы и по краям", color = Color.LightGray, fontSize = 11.sp)
+                    Text("Проведи вдоль каждого края не менее половины его длины", color = Color.LightGray, fontSize = 11.sp)
                     Text("Зелёный след сохраняется до сброса", color = Color.LightGray, fontSize = 10.sp)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
