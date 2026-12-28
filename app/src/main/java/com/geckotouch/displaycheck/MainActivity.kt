@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.pointerInteropFilter
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -170,69 +171,164 @@ private fun MatrixTest(index: Int, onPattern: (Int) -> Unit, onClose: () -> Unit
 }
 
 @Composable
+private enum class TouchSubtest { MULTITOUCH, EDGES }
+
+private data class TouchLine(
+    val start: androidx.compose.ui.geometry.Offset,
+    val end: androidx.compose.ui.geometry.Offset
+)
+
+@Composable
 private fun TouchTest(onClose: () -> Unit) {
+    var subtest by remember { mutableStateOf(TouchSubtest.MULTITOUCH) }
     val active = remember { mutableStateMapOf<Int, androidx.compose.ui.geometry.Offset>() }
+    val previous = remember { mutableStateMapOf<Int, androidx.compose.ui.geometry.Offset>() }
+    val edgeLines = remember { mutableStateListOf<TouchLine>() }
     val trails = remember { mutableStateListOf<androidx.compose.ui.geometry.Offset>() }
     var maxConcurrent by remember { mutableIntStateOf(0) }
     var totalTouches by remember { mutableIntStateOf(0) }
+    var leftSeen by remember { mutableStateOf(false) }
+    var rightSeen by remember { mutableStateOf(false) }
+    var topSeen by remember { mutableStateOf(false) }
+    var bottomSeen by remember { mutableStateOf(false) }
+    var surfaceWidth by remember { mutableIntStateOf(0) }
+    var surfaceHeight by remember { mutableIntStateOf(0) }
+    val edgeBand = with(androidx.compose.ui.platform.LocalDensity.current) { 32.dp.toPx() }
 
-    fun updateActivePointers(event: MotionEvent, liftedPointerId: Int? = null) {
+    fun markEdge(point: androidx.compose.ui.geometry.Offset) {
+        if (point.x <= edgeBand) leftSeen = true
+        if (surfaceWidth > 0 && point.x >= surfaceWidth - edgeBand) rightSeen = true
+        if (point.y <= edgeBand) topSeen = true
+        if (surfaceHeight > 0 && point.y >= surfaceHeight - edgeBand) bottomSeen = true
+    }
+
+    fun updatePointers(event: MotionEvent, liftedPointerId: Int? = null) {
         for (index in 0 until event.pointerCount) {
-            val pointerId = event.getPointerId(index)
-            if (pointerId == liftedPointerId) continue
+            val id = event.getPointerId(index)
             val point = androidx.compose.ui.geometry.Offset(event.getX(index), event.getY(index))
-            active[pointerId] = point
-            trails.add(point)
+            if (id != liftedPointerId) {
+                active[id] = point
+                if (subtest == TouchSubtest.MULTITOUCH) {
+                    trails.add(point)
+                } else {
+                    markEdge(point)
+                    previous[id]?.let { edgeLines.add(TouchLine(it, point)) }
+                    previous[id] = point
+                }
+            }
         }
         if (trails.size > 1600) trails.removeRange(0, 200)
+        if (edgeLines.size > 12000) edgeLines.removeRange(0, 2000)
         if (active.size > maxConcurrent) maxConcurrent = active.size
     }
 
-    Box(Modifier.fillMaxSize().background(Color(0xFF101820)).pointerInteropFilter { event ->
-                when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        active.clear()
-                        totalTouches++
-                        updateActivePointers(event)
+    fun resetTest() {
+        active.clear()
+        previous.clear()
+        trails.clear()
+        edgeLines.clear()
+        maxConcurrent = 0
+        totalTouches = 0
+        leftSeen = false
+        rightSeen = false
+        topSeen = false
+        bottomSeen = false
+    }
+
+    Box(Modifier.fillMaxSize().background(Color(0xFF101820))) {
+        Canvas(
+            Modifier.fillMaxSize()
+                .onSizeChanged { surfaceWidth = it.width; surfaceHeight = it.height }
+                .pointerInteropFilter { event ->
+                    when (event.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> {
+                            active.clear()
+                            previous.clear()
+                            totalTouches++
+                            updatePointers(event)
+                        }
+                        MotionEvent.ACTION_POINTER_DOWN -> {
+                            totalTouches++
+                            updatePointers(event)
+                        }
+                        MotionEvent.ACTION_MOVE -> updatePointers(event)
+                        MotionEvent.ACTION_POINTER_UP -> {
+                            val liftedId = event.getPointerId(event.actionIndex)
+                            updatePointers(event, liftedId)
+                            active.remove(liftedId)
+                            previous.remove(liftedId)
+                        }
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                            active.clear()
+                            previous.clear()
+                        }
                     }
-                    MotionEvent.ACTION_POINTER_DOWN -> {
-                        totalTouches++
-                        updateActivePointers(event)
-                    }
-                    MotionEvent.ACTION_MOVE -> updateActivePointers(event)
-                    MotionEvent.ACTION_POINTER_UP -> {
-                        val liftedId = event.getPointerId(event.actionIndex)
-                        updateActivePointers(event, liftedId)
-                        active.remove(liftedId)
-                    }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> active.clear()
+                    true
                 }
-                true
-            }) {
-        Canvas(Modifier.fillMaxSize()) {
-            trails.forEach { point -> drawCircle(BrandGreen.copy(alpha = 0.38f), 5.dp.toPx(), point) }
-            active.values.forEach { point ->
-                drawCircle(Color.Cyan, 34.dp.toPx(), point, style = Stroke(3.dp.toPx()))
-                drawCircle(Color.Cyan, 5.dp.toPx(), point)
+        ) {
+            if (subtest == TouchSubtest.MULTITOUCH) {
+                trails.forEach { point -> drawCircle(BrandGreen.copy(alpha = 0.38f), 5.dp.toPx(), point) }
+                active.values.forEach { point ->
+                    drawCircle(Color.Cyan, 34.dp.toPx(), point, style = Stroke(3.dp.toPx()))
+                    drawCircle(Color.Cyan, 5.dp.toPx(), point)
+                }
+            } else {
+                edgeLines.forEach { line ->
+                    drawLine(BrandGreen, line.start, line.end, strokeWidth = 5.dp.toPx())
+                }
+                active.values.forEach { point ->
+                    drawCircle(Color.Cyan, 7.dp.toPx(), point)
+                }
+                drawRect(Color.White.copy(alpha = 0.22f), style = Stroke(1.dp.toPx()))
             }
         }
+
         Surface(
-            Modifier.align(Alignment.TopStart).padding(10.dp),
-            color = Color.Black.copy(alpha = 0.38f),
-            shape = RoundedCornerShape(14.dp)
+            Modifier.align(Alignment.Center).padding(12.dp),
+            color = Color.Black.copy(alpha = 0.78f),
+            shape = RoundedCornerShape(20.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.16f))
         ) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("ТЕСТ СЕНСОРА", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                Text("Сейчас одновременно: ${active.size}", color = BrandGreen, fontWeight = FontWeight.Bold)
-                Text("Максимум за тест: $maxConcurrent", color = Color.White)
-                Text("Всего касаний: $totalTouches", color = Color.LightGray)
-                Text("Источник: Android MotionEvent", color = Color.LightGray, fontSize = 10.sp)
-                if (active.size > 36 || maxConcurrent > 36) {
-                    Text("ВНИМАНИЕ: обнаружено более 36 указателей", color = Color(0xFFFFB74D), fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                }
+            Column(
+                Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                Text("ТЕСТ СЕНСОРА", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TextButton(onClick = { trails.clear(); active.clear(); maxConcurrent = 0; totalTouches = 0 }) { Text("Сброс", color = Color.White.copy(alpha = 0.75f)) }
-                    TextButton(onClick = onClose) { Text("Выход", color = Color.White.copy(alpha = 0.75f)) }
+                    FilterChip(
+                        selected = subtest == TouchSubtest.MULTITOUCH,
+                        onClick = { subtest = TouchSubtest.MULTITOUCH; resetTest() },
+                        label = { Text("Мультитач") }
+                    )
+                    FilterChip(
+                        selected = subtest == TouchSubtest.EDGES,
+                        onClick = { subtest = TouchSubtest.EDGES; resetTest() },
+                        label = { Text("Края и углы") }
+                    )
+                }
+                if (subtest == TouchSubtest.MULTITOUCH) {
+                    Text("Сейчас одновременно: ${active.size}", color = BrandGreen, fontWeight = FontWeight.Bold)
+                    Text("Максимум за тест: $maxConcurrent", color = Color.White)
+                    Text("Всего касаний: $totalTouches", color = Color.LightGray)
+                    Text("Касайтесь экрана одновременно разным числом пальцев", color = Color.LightGray, fontSize = 11.sp)
+                } else {
+                    val sides = listOf(leftSeen, rightSeen, topSeen, bottomSeen).count { it }
+                    Text("Проверено сторон: $sides / 4", color = BrandGreen, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Лево ${if (leftSeen) "✓" else "○"}   Право ${if (rightSeen) "✓" else "○"}",
+                        color = Color.White
+                    )
+                    Text(
+                        "Верх ${if (topSeen) "✓" else "○"}   Низ ${if (bottomSeen) "✓" else "○"}",
+                        color = Color.White
+                    )
+                    Text("Веди палец вдоль рамки, через углы и по краям", color = Color.LightGray, fontSize = 11.sp)
+                    Text("Зелёный след сохраняется до сброса", color = Color.LightGray, fontSize = 10.sp)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { resetTest() }) { Text("Сброс") }
+                    Button(onClick = onClose) { Text("Выход") }
                 }
             }
         }
