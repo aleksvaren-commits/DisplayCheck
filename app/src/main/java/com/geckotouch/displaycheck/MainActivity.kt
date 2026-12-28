@@ -5,6 +5,16 @@ import android.content.Context
 import android.os.Build
 import android.os.Bundle
 import android.os.StatFs
+import android.os.Environment
+import android.os.SystemClock
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import kotlin.random.Random
 import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -114,7 +124,8 @@ private fun DisplayCheckApp(context: Context) {
                     item { InfoCard("Сборка", info.build, "Ядро Linux: " + info.kernel) }
                     item { Heading("Порты и интерфейсы") }
                     item { InfoCard("HDMI IN / HDMI OUT", "Требуется аппаратный адаптер", "Версия и режимы не определяются только по наличию разъёма") }
-                    item { InfoCard("USB-A / USB-C", "Требуется аппаратный адаптер", "Скорость, DP Alt Mode и Power Delivery будут определяться отдельно") }
+                    item { UsbDiagnosticsCard(context) }
+                    item { InfoCard("USB-C", "DP Alt Mode / Power Delivery", "Эти режимы требуют отдельной аппаратной проверки") }
                     item { InfoCard("Ethernet / Wi-Fi / Bluetooth", "Следующий этап", "Системные и vendor-источники данных") }
                     item { Text("DisplayCheck не подменяет неизвестные характеристики предположениями. Для каждого параметра будут указаны источник и статус доступности.", color = Ink, fontSize = 12.sp) }
                 } else {
@@ -125,6 +136,102 @@ private fun DisplayCheckApp(context: Context) {
                     item { Text("Для проверки дефектных пикселей переключайте сплошные цвета и осматривайте всю поверхность. Приложение не выполняет автоматическое измерение качества матрицы.", color = Ink, fontSize = 12.sp) }
                 }
             }
+        }
+    }
+}
+
+private data class UsbVolume(val directory: File)
+private data class UsbTestResult(val writeMbps: Double, val readMbps: Double, val estimate: String)
+
+private fun findUsbVolume(context: Context): UsbVolume? = try {
+    context.getExternalFilesDirs(null).filterNotNull().firstOrNull { dir ->
+        Environment.isExternalStorageRemovable(dir) &&
+            Environment.getExternalStorageState(dir) == Environment.MEDIA_MOUNTED && dir.canWrite()
+    }?.let { UsbVolume(it) }
+} catch (_: Exception) { null }
+
+private fun runUsbSpeedTest(directory: File): UsbTestResult {
+    val file = File(directory, "displaycheck_usb_test_32mb.tmp")
+    val total = 32L * 1024L * 1024L
+    val data = ByteArray(1024 * 1024)
+    Random(0xD15C).nextBytes(data)
+    try {
+        if (!directory.exists() || !directory.canWrite()) error("Накопитель недоступен для записи")
+        if (directory.usableSpace < total + 4L * 1024L * 1024L) error("Недостаточно свободного места")
+        val writeStart = SystemClock.elapsedRealtimeNanos()
+        FileOutputStream(file, false).use { out ->
+            var remaining = total
+            while (remaining > 0) {
+                val count = minOf(data.size.toLong(), remaining).toInt()
+                out.write(data, 0, count)
+                remaining -= count
+            }
+            out.flush()
+            out.fd.sync()
+        }
+        val writeSeconds = (SystemClock.elapsedRealtimeNanos() - writeStart) / 1_000_000_000.0
+        if (!file.exists() || file.length() != total) error("Файл записан не полностью")
+        val readBuffer = ByteArray(1024 * 1024)
+        var readBytes = 0L
+        val readStart = SystemClock.elapsedRealtimeNanos()
+        FileInputStream(file).use { input ->
+            while (true) { val count = input.read(readBuffer); if (count < 0) break; readBytes += count }
+        }
+        val readSeconds = (SystemClock.elapsedRealtimeNanos() - readStart) / 1_000_000_000.0
+        if (readBytes != total) error("Файл прочитан не полностью")
+        val write = total / 1_000_000.0 / writeSeconds.coerceAtLeast(0.000001)
+        val read = total / 1_000_000.0 / readSeconds.coerceAtLeast(0.000001)
+        val slowest = minOf(write, read)
+        val estimate = when { slowest >= 40.0 -> "Вероятно USB 3.x"; slowest >= 5.0 -> "Вероятно USB 2.0"; else -> "Стандарт не определён" }
+        return UsbTestResult(write, read, estimate)
+    } finally { if (file.exists()) file.delete() }
+}
+
+@Composable
+private fun UsbDiagnosticsCard(context: Context) {
+    var volume by remember { mutableStateOf<UsbVolume?>(null) }
+    var running by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("Ожидание накопителя") }
+    var result by remember { mutableStateOf<UsbTestResult?>(null) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(context) {
+        while (true) {
+            val found = withContext(Dispatchers.IO) { findUsbVolume(context) }
+            volume = found
+            if (found == null && !running) { status = "Подключите USB-накопитель"; result = null }
+            else if (found != null && !running && result == null) status = "Накопитель обнаружен"
+            delay(2000)
+        }
+    }
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("USB-A · диагностика накопителя", color = OfficeGreen, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.size(10.dp).background(if (volume != null) BrandGreen else Color.Gray, RoundedCornerShape(50)))
+                Text(if (volume != null) "USB-накопитель обнаружен" else "USB-накопитель не обнаружен", color = Ink, fontWeight = FontWeight.Bold)
+            }
+            Text(status, color = Ink.copy(alpha = 0.72f), fontSize = 11.sp)
+            result?.let {
+                Text("Запись: ${String.format(Locale.US, "%.1f", it.writeMbps)} МБ/с", color = Ink, fontWeight = FontWeight.SemiBold)
+                Text("Чтение: ${String.format(Locale.US, "%.1f", it.readMbps)} МБ/с", color = Ink, fontWeight = FontWeight.SemiBold)
+                Text(it.estimate, color = OfficeGreen, fontWeight = FontWeight.Bold)
+            }
+            Button(enabled = volume != null && !running, onClick = {
+                val selected = volume ?: return@Button
+                running = true; status = "Запись и чтение тестового файла 32 МБ…"; result = null
+                scope.launch {
+                    try {
+                        val measured = withContext(Dispatchers.IO) { runUsbSpeedTest(selected.directory) }
+                        result = measured; status = "Тест завершён. Временный файл удалён."
+                    } catch (error: Exception) {
+                        status = "Ошибка: ${error.message ?: "накопитель отключён или недоступен"}"
+                    } finally {
+                        running = false
+                        volume = withContext(Dispatchers.IO) { findUsbVolume(context) }
+                    }
+                }
+            }) { Text(if (running) "Выполняется…" else "Проверить скорость USB") }
+            Text("Создаётся временный файл 32 МБ в области приложения на USB. После теста он удаляется. Класс USB определяется приблизительно по скорости.", color = Ink.copy(alpha = 0.65f), fontSize = 10.sp)
         }
     }
 }
@@ -313,7 +420,7 @@ private fun TouchTest(onClose: () -> Unit) {
 
         Surface(
             Modifier.align(Alignment.Center).padding(12.dp),
-            color = Color.Black.copy(alpha = 0.78f),
+            color = Color.Black.copy(alpha = 0.58f),
             shape = RoundedCornerShape(20.dp),
             border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.16f))
         ) {
