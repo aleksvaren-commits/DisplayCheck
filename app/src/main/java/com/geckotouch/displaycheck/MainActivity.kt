@@ -1,5 +1,7 @@
 package com.geckotouch.displaycheck
 
+// USB storage benchmark uses a temporary app-scoped file on removable media.
+
 import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
