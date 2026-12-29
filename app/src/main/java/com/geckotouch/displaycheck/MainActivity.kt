@@ -3,6 +3,10 @@ package com.geckotouch.displaycheck
 // USB storage benchmark uses a temporary app-scoped file on removable media.
 
 import android.app.ActivityManager
+import android.app.Activity
+import android.content.Intent
+import android.provider.Settings
+import android.media.AudioManager
 import android.content.Context
 import android.os.Build
 import android.os.Bundle
@@ -31,6 +35,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Monitor
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -77,6 +82,7 @@ private fun DisplayCheckApp(context: Context) {
     var tab by remember { mutableIntStateOf(0) }
     var testMode by remember { mutableStateOf(TestMode.NONE) }
     var patternIndex by remember { mutableIntStateOf(0) }
+    var brightness by remember { mutableFloatStateOf(0.65f) }
     val info = remember { readDeviceInfo(context) }
 
     MaterialTheme(colorScheme = lightColorScheme(primary = OfficeGreen, secondary = BrandGreen, background = Page)) {
@@ -94,6 +100,7 @@ private fun DisplayCheckApp(context: Context) {
                 NavigationBar(containerColor = Color.White) {
                     NavigationBarItem(tab == 0, { tab = 0 }, icon = { Icon(Icons.Default.Speed, null) }, label = { Text("Диагностика") })
                     NavigationBarItem(tab == 1, { tab = 1 }, icon = { Icon(Icons.Default.Monitor, null) }, label = { Text("Тестирование") })
+                    NavigationBarItem(tab == 2, { tab = 2 }, icon = { Icon(Icons.Default.Tune, null) }, label = { Text("Управление") })
                 }
             }
         ) { padding ->
@@ -130,14 +137,70 @@ private fun DisplayCheckApp(context: Context) {
                     item { InfoCard("USB-C", "DP Alt Mode / Power Delivery", "Эти режимы требуют отдельной аппаратной проверки") }
                     item { InfoCard("Ethernet / Wi-Fi / Bluetooth", "Следующий этап", "Системные и vendor-источники данных") }
                     item { Text("DisplayCheck не подменяет неизвестные характеристики предположениями. Для каждого параметра будут указаны источник и статус доступности.", color = Ink, fontSize = 12.sp) }
-                } else {
+                } else if (tab == 1) {
                     item { Heading("Тестирование") }
                     item { TestCard("Матрица", "Полноэкранные цвета, градиент, сетка и проверка пикселей", "Запустить тест матрицы") { patternIndex = 0; testMode = TestMode.MATRIX } }
                     item { TestCard("Сенсор", "Проверка касаний, мультитача, краёв и углов", "Запустить тест сенсора") { testMode = TestMode.TOUCH } }
                     item { InfoCard("Порты", "Требуется внешнее оборудование", "HDMI, USB-C и другие интерфейсы") }
                     item { Text("Для проверки дефектных пикселей переключайте сплошные цвета и осматривайте всю поверхность. Приложение не выполняет автоматическое измерение качества матрицы.", color = Ink, fontSize = 12.sp) }
+                } else {
+                    item { Heading("Управление панелью") }
+                    item { ControlCard("Яркость приложения", "Яркость окна DisplayCheck (не системная яркость панели).", brightness, { value ->
+                        brightness = value
+                        (context as? Activity)?.window?.let { window ->
+                            val attributes = window.attributes
+                            attributes.screenBrightness = value.coerceIn(0.05f, 1f)
+                            window.attributes = attributes
+                        }
+                    }) }
+                    item { VolumeControlCard(context) }
+                    item { SettingsLaunchCard("Настройки Wi-Fi", "Системное управление Wi-Fi") { context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+                    item { SettingsLaunchCard("Настройки сети", "Ethernet и другие подключения, если доступны") { context.startActivity(Intent(Settings.ACTION_NETWORK_OPERATOR_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+                    item { SettingsLaunchCard("Настройки дисплея", "Системные параметры экрана") { context.startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+                    item { SettingsLaunchCard("Настройки звука", "Системные параметры аудио") { context.startActivity(Intent(Settings.ACTION_SOUND_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+                    item { SettingsLaunchCard("Дата и время", "Системные настройки времени") { context.startActivity(Intent(Settings.ACTION_DATE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+                    item { SettingsLaunchCard("Настройки Android", "Общие системные настройки") { context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+                    item { Text("Обычные права Android не позволяют гарантировать перезагрузку устройства, глобальную яркость или принудительную остановку чужих приложений. Эти функции зависят от Device Owner или API производителя.", color = Ink, fontSize = 12.sp) }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ControlCard(title: String, detail: String, value: Float, onChange: (Float) -> Unit) {
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, color = OfficeGreen, fontWeight = FontWeight.SemiBold)
+            Text((value * 100).toInt().toString() + "%", color = Ink, fontWeight = FontWeight.Bold)
+            Slider(value = value, onValueChange = onChange, valueRange = 0.05f..1f)
+            Text(detail, color = Ink.copy(alpha = 0.7f), fontSize = 11.sp)
+        }
+    }
+}
+
+@Composable
+private fun VolumeControlCard(context: Context) {
+    val audio = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
+    var volume by remember { mutableFloatStateOf(audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()) }
+    val max = remember { audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1).toFloat() }
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Громкость мультимедиа", color = OfficeGreen, fontWeight = FontWeight.SemiBold)
+            Text(volume.toInt().toString() + " / " + max.toInt(), color = Ink, fontWeight = FontWeight.Bold)
+            Slider(value = volume, onValueChange = { next -> volume = next; audio.setStreamVolume(AudioManager.STREAM_MUSIC, next.toInt(), 0) }, valueRange = 0f..max)
+            Text("Изменяет системную громкость мультимедийного потока.", color = Ink.copy(alpha = 0.7f), fontSize = 11.sp)
+        }
+    }
+}
+
+@Composable
+private fun SettingsLaunchCard(title: String, detail: String, onClick: () -> Unit) {
+    Card(Modifier.fillMaxWidth().clickable(onClick = onClick), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(title, color = OfficeGreen, fontWeight = FontWeight.SemiBold)
+            Text(detail, color = Ink, fontSize = 12.sp)
+            Text("Открыть настройки →", color = OfficeGreen, fontWeight = FontWeight.Bold, fontSize = 12.sp)
         }
     }
 }
