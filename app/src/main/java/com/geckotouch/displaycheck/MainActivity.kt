@@ -143,7 +143,29 @@ private fun DisplayCheckApp(context: Context) {
 }
 
 private data class UsbVolume(val directory: File)
-private data class UsbTestResult(val writeMbps: Double, val readMbps: Double, val estimate: String)
+private data class UsbTestResult(val writeMbps: Double, val readMbps: Double)
+private data class UsbLinkInfo(val text: String, val detail: String)
+private fun readUsbLinkInfo(): UsbLinkInfo {
+    return try {
+        val root = File("/sys/bus/usb/devices")
+        if (!root.isDirectory || !root.canRead()) return UsbLinkInfo("Не удалось определить", "Доступ к системным данным USB закрыт прошивкой")
+        val speeds = root.listFiles().orEmpty().mapNotNull { device ->
+            val file = File(device, "speed")
+            if (file.isFile && file.canRead()) file.readText().trim().toDoubleOrNull() else null
+        }.filter { it > 0.0 }.distinct().sortedDescending()
+        if (speeds.isEmpty()) UsbLinkInfo("Не удалось определить", "Сведения о скорости USB недоступны")
+        else UsbLinkInfo(speeds.joinToString(", ") { speed ->
+            when {
+                speed >= 5000.0 -> "USB 3.x (${speed.toInt()} Мбит/с)"
+                speed >= 480.0 -> "USB 2.0 (${speed.toInt()} Мбит/с)"
+                speed >= 12.0 -> "USB 1.x (${speed.toInt()} Мбит/с)"
+                else -> "${speed.toInt()} Мбит/с"
+            }
+        }, "Системные скорости USB-устройств; связь с конкретной флешкой может быть недоступна")
+    } catch (_: Exception) {
+        UsbLinkInfo("Не удалось определить", "Доступ к системным сведениям USB ограничен")
+    }
+}
 
 private fun findUsbVolume(context: Context): UsbVolume? = try {
     context.getExternalFilesDirs(null).filterNotNull().firstOrNull { dir ->
@@ -183,9 +205,7 @@ private fun runUsbSpeedTest(directory: File): UsbTestResult {
         if (readBytes != total) error("Файл прочитан не полностью")
         val write = total / 1_000_000.0 / writeSeconds.coerceAtLeast(0.000001)
         val read = total / 1_000_000.0 / readSeconds.coerceAtLeast(0.000001)
-        val slowest = minOf(write, read)
-        val estimate = when { slowest >= 40.0 -> "Вероятно USB 3.x"; slowest >= 5.0 -> "Вероятно USB 2.0"; else -> "Стандарт не определён" }
-        return UsbTestResult(write, read, estimate)
+        return UsbTestResult(write, read)
     } finally { if (file.exists()) file.delete() }
 }
 
@@ -195,10 +215,12 @@ private fun UsbDiagnosticsCard(context: Context) {
     var running by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Ожидание накопителя") }
     var result by remember { mutableStateOf<UsbTestResult?>(null) }
+    var linkInfo by remember { mutableStateOf(UsbLinkInfo("Проверка…", "Чтение системных сведений USB")) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(context) {
         while (true) {
             val found = withContext(Dispatchers.IO) { findUsbVolume(context) }
+            linkInfo = withContext(Dispatchers.IO) { readUsbLinkInfo() }
             volume = found
             if (found == null && !running) { status = "Подключите USB-накопитель"; result = null }
             else if (found != null && !running && result == null) status = "Накопитель обнаружен"
@@ -216,8 +238,9 @@ private fun UsbDiagnosticsCard(context: Context) {
             result?.let {
                 Text("Запись: ${String.format(Locale.US, "%.1f", it.writeMbps)} МБ/с", color = Ink, fontWeight = FontWeight.SemiBold)
                 Text("Чтение: ${String.format(Locale.US, "%.1f", it.readMbps)} МБ/с", color = Ink, fontWeight = FontWeight.SemiBold)
-                Text(it.estimate, color = OfficeGreen, fontWeight = FontWeight.Bold)
             }
+            Text("Режим USB: ${linkInfo.text}", color = OfficeGreen, fontWeight = FontWeight.Bold)
+            Text(linkInfo.detail, color = Ink.copy(alpha = 0.65f), fontSize = 10.sp)
             Button(enabled = volume != null && !running, onClick = {
                 val selected = volume ?: return@Button
                 running = true; status = "Запись и чтение тестового файла 32 МБ…"; result = null
@@ -233,7 +256,7 @@ private fun UsbDiagnosticsCard(context: Context) {
                     }
                 }
             }) { Text(if (running) "Выполняется…" else "Проверить скорость USB") }
-            Text("Создаётся временный файл 32 МБ в области приложения на USB. После теста он удаляется. Класс USB определяется приблизительно по скорости.", color = Ink.copy(alpha = 0.65f), fontSize = 10.sp)
+            Text("Скорость записи и чтения измеряется отдельно. Режим USB читается из системных данных, если прошивка предоставляет доступ; связь с конкретной флешкой может быть недоступна.", color = Ink.copy(alpha = 0.65f), fontSize = 10.sp)
         }
     }
 }
