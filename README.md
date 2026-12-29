@@ -36,3 +36,13 @@ DisplayCheck uses semantic versioning (`MAJOR.MINOR.PATCH`). The Android `versio
 | 0.2.3 | 6 | Edge-test completion logic corrected: a side is marked tested only after a continuous pointer path covers at least 45% of that edge. A brief touch in an edge or corner zone is not sufficient. |
 
 **Current development target:** 0.2.3 (versionCode 6 / build 6). GitHub Actions verifies compilation; touch behavior and edge coverage still require validation on the target panel.
+
+
+## DisplayCheck 0.3.0 — local panel controls
+
+- Added a dedicated Management tab for local use on the panel.
+- Added app-window brightness control (does not claim to change global panel brightness).
+- Added multimedia volume control through the standard Android AudioManager API.
+- Added shortcuts to Android Wi-Fi, network, display, sound, date/time and general settings.
+- Scope remains standard Android permissions; privileged operations such as device reboot, force-stopping other apps and global hardware brightness are not claimed.
+- Local controls are available on the device. Remote CMS control is a separate planned integration and is not included in this build.
